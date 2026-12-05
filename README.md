@@ -1,0 +1,1 @@
+# deger-emlak-yonetim
