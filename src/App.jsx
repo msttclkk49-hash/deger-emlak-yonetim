@@ -5,7 +5,7 @@ import { Home, Building2, Users, Plus, Search, LogOut, X, Pencil, Trash2, Refres
 
 const categoryTypes = { "Satılık":["Daire","Tarla","Villa","Arsa","Fabrika","Bina"], "Kiralık":["Daire","Fabrika"] };
 const types = [...new Set(Object.values(categoryTypes).flat())];
-const emptyProperty = { title:"", property_type:"Daire", listing_type:"Satılık", status:"Aktif", price:"", city:"Bursa", district:"İnegöl", neighborhood:"", area_m2:"", rooms:"", description:"" };
+const emptyProperty = { title:"", property_type:"Daire", listing_type:"Satılık", status:"Aktif", price:"", city:"Bursa", district:"İnegöl", neighborhood:"", area_m2:"", rooms:"", description:"", video_path:null };
 const shareEndpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/property-share`;
 const emptyCustomer = { full_name:"", phone:"", email:"", customer_type:"Alıcı", budget:"", notes:"" };
 
@@ -16,6 +16,7 @@ export default function App() {
   const [search,setSearch] = useState(""), [modal,setModal] = useState(null), [form,setForm] = useState(emptyProperty), [editing,setEditing] = useState(null);
   const [busy,setBusy] = useState(false), [error,setError] = useState(""), [notice,setNotice] = useState("");
   const [queuedPhotos,setQueuedPhotos] = useState([]);
+  const [queuedVideo,setQueuedVideo] = useState(null);
   const [shareInfo,setShareInfo] = useState(null);
   const shareToken = new URLSearchParams(window.location.search).get("share");
 
@@ -58,6 +59,7 @@ export default function App() {
     setBusy(true); setError("");
     const bucket=supabase.storage.from("property-photos");
     const uploaded=[];
+    let uploadedVideo=null;
     try {
       const existingPhotos=Array.isArray(form.photos)?form.photos:[];
       if(existingPhotos.length+queuedPhotos.length>30) throw new Error("Bir portföye en fazla 30 fotoğraf ekleyebilirsiniz.");
@@ -69,6 +71,15 @@ export default function App() {
         if(uploadError) throw uploadError;
         uploaded.push(path);
       }
+      let videoPath=form.video_path||null;
+      if(queuedVideo){
+        if(queuedVideo.size>40*1024*1024) throw new Error("Video en fazla 40 MB olabilir.");
+        const ext=queuedVideo.type==="video/quicktime"?"mov":queuedVideo.type==="video/webm"?"webm":"mp4";
+        uploadedVideo=`${session.user.id}/${crypto.randomUUID()}.${ext}`;
+        const {error:videoError}=await supabase.storage.from("property-videos").upload(uploadedVideo,queuedVideo,{contentType:queuedVideo.type,upsert:false});
+        if(videoError) throw videoError;
+        videoPath=uploadedVideo;
+      }
       const payload={
         title:form.title,property_type:form.property_type,listing_type:form.listing_type,
         transaction_type:form.listing_type,status:form.status,
@@ -76,7 +87,7 @@ export default function App() {
         area_m2:form.area_m2!==""&&form.area_m2!=null?Number(form.area_m2):null,
         city:form.city,district:form.district,neighborhood:form.neighborhood,
         rooms:form.rooms,room_count:form.rooms,description:form.description,
-        photos:[...existingPhotos,...uploaded],updated_at:new Date().toISOString()
+        photos:[...existingPhotos,...uploaded],video_path:videoPath,updated_at:new Date().toISOString()
       };
       if(editing) payload.updated_by=session.user.id;
       else payload.created_by=session.user.id;
@@ -87,12 +98,15 @@ export default function App() {
         const previous=properties.find(p=>p.id===editing)?.photos||[];
         const removed=previous.filter(p=>!existingPhotos.includes(p));
         if(removed.length) await bucket.remove(removed);
+        const oldVideo=properties.find(p=>p.id===editing)?.video_path;
+        if(oldVideo&&oldVideo!==videoPath) await supabase.storage.from("property-videos").remove([oldVideo]);
       }
-      setNotice("Portföy ve fotoğraflar kaydedildi.");
-      setModal(null);setEditing(null);setForm(emptyProperty);setQueuedPhotos([]);
+      setNotice("Portföy kaydedildi.");
+      setModal(null);setEditing(null);setForm(emptyProperty);setQueuedPhotos([]);setQueuedVideo(null);
       await loadAll();
     }catch(err){
       if(uploaded.length) await bucket.remove(uploaded);
+      if(uploadedVideo) await supabase.storage.from("property-videos").remove([uploadedVideo]);
       setError(err.message||"Fotoğraflar kaydedilemedi.");
     }finally{setBusy(false);}
   }
@@ -107,6 +121,13 @@ export default function App() {
     setError("");
     setQueuedPhotos(previous=>[...previous,...files]);
   }
+  function chooseVideo(e){
+    const file=e.target.files?.[0];e.target.value="";
+    if(!file)return;
+    if(!["video/mp4","video/quicktime","video/webm"].includes(file.type)){setError("MP4, MOV veya WebM video seçin.");return;}
+    if(file.size>40*1024*1024){setError("Video en fazla 40 MB olabilir.");return;}
+    setError("");setQueuedVideo(file);
+  }
   async function saveCustomer(e){
     e.preventDefault();if(!canEdit || (editing && !canEditItem(customers.find(c=>c.id===editing))))return;setBusy(true);setError("");
     const {id,created_at,created_by,...customerFields}=form;
@@ -116,9 +137,9 @@ export default function App() {
     if(error)setError(error.message);else{setNotice("Müşteri kaydedildi.");setModal(null);setEditing(null);setForm(emptyCustomer);await loadAll();}
     setBusy(false);
   }
-  async function remove(table,id){if(!canManageRecords)return;if(!confirm("Bu kaydı silmek istiyor musunuz?"))return;const photos=table==="properties"?(properties.find(p=>p.id===id)?.photos||[]):[];const {error}=await supabase.from(table).delete().eq("id",id);if(error)setError(error.message);else{if(photos.length)await supabase.storage.from("property-photos").remove(photos);await loadAll();}}
-  function openNew(kind){if(!canEdit)return;setEditing(null);setQueuedPhotos([]);const category=tab.startsWith("category:")?tab.split(":"):null;setForm(kind==="property"?{...emptyProperty,...(category?{listing_type:category[1],property_type:category[2]}:{})}:emptyCustomer);setModal(kind);}
-  function openEdit(kind,item){if(!canEditItem(item))return;setEditing(item.id);setQueuedPhotos([]);setForm({...item});setModal(kind);}
+  async function remove(table,id){if(!canManageRecords)return;if(!confirm("Bu kaydı silmek istiyor musunuz?"))return;const item=table==="properties"?properties.find(p=>p.id===id):null;const photos=item?.photos||[];const video=item?.video_path;const {error}=await supabase.from(table).delete().eq("id",id);if(error)setError(error.message);else{if(photos.length)await supabase.storage.from("property-photos").remove(photos);if(video)await supabase.storage.from("property-videos").remove([video]);await loadAll();}}
+  function openNew(kind){if(!canEdit)return;setEditing(null);setQueuedPhotos([]);setQueuedVideo(null);const category=tab.startsWith("category:")?tab.split(":"):null;setForm(kind==="property"?{...emptyProperty,...(category?{listing_type:category[1],property_type:category[2]}:{})}:emptyCustomer);setModal(kind);}
+  function openEdit(kind,item){if(!canEditItem(item))return;setEditing(item.id);setQueuedPhotos([]);setQueuedVideo(null);setForm({...item});setModal(kind);}
   const category=tab.startsWith("category:")?tab.split(":"):null;
   const categoryTitle=category?`${category[1]} ${category[2]}`:"";
   const availableTypes=categoryTypes[form.listing_type]||types;
@@ -164,6 +185,16 @@ export default function App() {
       </div>)}
     </div>
     <small>{(form.photos?.length||0)+queuedPhotos.length} / 30 fotoğraf</small>
+  </div>
+  <div className="photo-section">
+    <h3>Portföy videosu (en fazla 1)</h3>
+    <p>MP4, MOV veya WebM · En fazla 40 MB</p>
+    <label className="photo-picker"><Plus/> Video seç
+      <input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={chooseVideo} disabled={busy}/>
+    </label>
+    {queuedVideo?<div><p>{queuedVideo.name}</p><LocalVideo file={queuedVideo}/><button className="secondary" type="button" onClick={()=>setQueuedVideo(null)}>Seçimi kaldır</button></div>:
+      form.video_path?<div><PrivateVideo path={form.video_path}/><button className="secondary" type="button" onClick={()=>setForm({...form,video_path:null})}>Videoyu kaldır</button></div>:
+      <p>Video eklenmedi.</p>}
   </div></>:<><div className="form-grid"><Field label="Ad soyad"><input required value={form.full_name||""} onChange={e=>setForm({...form,full_name:e.target.value})}/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setForm({...form,phone:e.target.value})}/></Field><Field label="E-posta"><input type="email" value={form.email||""} onChange={e=>setForm({...form,email:e.target.value})}/></Field><Field label="Müşteri türü"><select value={form.customer_type||"Alıcı"} onChange={e=>setForm({...form,customer_type:e.target.value})}><option>Alıcı</option><option>Kiracı</option><option>Satıcı</option><option>Ev sahibi</option></select></Field><Field label="Bütçe (₺)"><input type="number" value={form.budget??""} onChange={e=>setForm({...form,budget:e.target.value})}/></Field></div><Field label="Notlar"><textarea rows="3" value={form.notes||""} onChange={e=>setForm({...form,notes:e.target.value})}/></Field></>}
   <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal(null)}>Vazgeç</button><button className="primary" disabled={busy}>{busy?"Kaydediliyor...":"Kaydet"}</button></div></form></div>}
   </div>;
@@ -188,6 +219,23 @@ function LocalPhotoImage({file}){
   const [src,setSrc]=useState("");
   useEffect(()=>{const url=URL.createObjectURL(file);setSrc(url);return()=>URL.revokeObjectURL(url);},[file]);
   return src?<img className="property-photo" src={src} alt={file.name}/>:null;
+}
+
+function PrivateVideo({path}){
+  const [src,setSrc]=useState("");
+  useEffect(()=>{
+    let active=true;setSrc("");
+    if(path)supabase.storage.from("property-videos").createSignedUrl(path,3600).then(({data,error})=>{
+      if(active&&!error&&data?.signedUrl)setSrc(data.signedUrl);
+    });
+    return()=>{active=false};
+  },[path]);
+  return src?<video src={src} controls preload="metadata" playsInline style={{width:"100%",maxWidth:480,borderRadius:8}}/>:<p>Video yükleniyor...</p>;
+}
+function LocalVideo({file}){
+  const [src,setSrc]=useState("");
+  useEffect(()=>{if(!file)return;const url=URL.createObjectURL(file);setSrc(url);return()=>URL.revokeObjectURL(url)},[file]);
+  return src?<video src={src} controls preload="metadata" playsInline style={{width:"100%",maxWidth:480,borderRadius:8}}/>:null;
 }
 
 function PublicSharePage({token}){
@@ -219,6 +267,7 @@ function PublicSharePage({token}){
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10,marginBottom:24}}>
           {(p.photos||[]).map((src,i)=><img key={i} src={src} alt={`Portföy fotoğrafı ${i+1}`} style={{width:"100%",aspectRatio:"4/3",objectFit:"cover",borderRadius:9}}/>)}
         </div>
+        {p.video_url&&<section style={{marginBottom:24}}><h3>Portföy videosu</h3><video src={p.video_url} controls preload="metadata" playsInline style={{width:"100%",borderRadius:9}}/></section>}
         {p.description&&<section><h3>Açıklama</h3><p style={{whiteSpace:"pre-wrap",lineHeight:1.7}}>{p.description}</p></section>}
         <footer style={{fontSize:13,color:"#777",borderTop:"1px solid #ddd",paddingTop:16,marginTop:28}}>DEĞER GAYRİMENKUL · Bu sayfa yalnızca paylaşılan ilanı gösterir.</footer>
       </>}
