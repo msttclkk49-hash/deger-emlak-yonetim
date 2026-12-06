@@ -17,6 +17,7 @@ export default function App() {
   const [busy,setBusy] = useState(false), [error,setError] = useState(""), [notice,setNotice] = useState("");
   const [queuedPhotos,setQueuedPhotos] = useState([]);
   const [queuedVideo,setQueuedVideo] = useState(null);
+  const [videoMessage,setVideoMessage] = useState("");
   const [shareInfo,setShareInfo] = useState(null);
   const shareToken = new URLSearchParams(window.location.search).get("share");
 
@@ -56,7 +57,7 @@ export default function App() {
   const canEditItem = item => canManageRecords || (canEdit && item?.created_by === session?.user?.id);
   async function saveProperty(e){
     e.preventDefault(); if(!canEdit || (editing && !canEditItem(properties.find(p=>p.id===editing))))return;
-    setBusy(true); setError("");
+    setBusy(true); setError("");setVideoMessage(queuedVideo?"Video yükleniyor...":"");
     const bucket=supabase.storage.from("property-photos");
     const uploaded=[];
     let uploadedVideo=null;
@@ -77,8 +78,9 @@ export default function App() {
         const ext=queuedVideo.type==="video/quicktime"?"mov":queuedVideo.type==="video/webm"?"webm":"mp4";
         uploadedVideo=`${session.user.id}/${crypto.randomUUID()}.${ext}`;
         const {error:videoError}=await supabase.storage.from("property-videos").upload(uploadedVideo,queuedVideo,{contentType:queuedVideo.type,upsert:false});
-        if(videoError) throw videoError;
+        if(videoError) throw new Error("Video yüklenemedi: "+videoError.message);
         videoPath=uploadedVideo;
+        setVideoMessage("Video yüklendi, portföy kaydediliyor...");
       }
       const payload={
         title:form.title,property_type:form.property_type,listing_type:form.listing_type,
@@ -102,13 +104,13 @@ export default function App() {
         if(oldVideo&&oldVideo!==videoPath) await supabase.storage.from("property-videos").remove([oldVideo]);
       }
       setNotice("Portföy kaydedildi.");
-      setModal(null);setEditing(null);setForm(emptyProperty);setQueuedPhotos([]);setQueuedVideo(null);
+      setModal(null);setEditing(null);setForm(emptyProperty);setQueuedPhotos([]);setQueuedVideo(null);setVideoMessage("");
       await loadAll();
     }catch(err){
       if(uploaded.length) await bucket.remove(uploaded);
       if(uploadedVideo) await supabase.storage.from("property-videos").remove([uploadedVideo]);
       setError(err.message||"Fotoğraflar kaydedilemedi.");
-    }finally{setBusy(false);}
+    }finally{setBusy(false);setVideoMessage("");}
   }
   function choosePhotos(e){
     const files=Array.from(e.target.files||[]);
@@ -124,9 +126,12 @@ export default function App() {
   function chooseVideo(e){
     const file=e.target.files?.[0];e.target.value="";
     if(!file)return;
-    if(!["video/mp4","video/quicktime","video/webm"].includes(file.type)){setError("MP4, MOV veya WebM video seçin.");return;}
-    if(file.size>40*1024*1024){setError("Video en fazla 40 MB olabilir.");return;}
-    setError("");setQueuedVideo(file);
+    const extension=(file.name.split(".").pop()||"").toLowerCase();
+    const accepted=["mp4","mov","webm"].includes(extension);
+    const supportedMime=["video/mp4","video/quicktime","video/webm","video/x-m4v",""].includes(file.type);
+    if(!accepted || !supportedMime){setVideoMessage("Bu video türü desteklenmiyor. MP4, MOV veya WebM seçin.");setQueuedVideo(null);return;}
+    if(file.size>40*1024*1024){setVideoMessage("Video "+(file.size/1024/1024).toFixed(1)+" MB. Sınır 40 MB; daha küçük bir video seçin.");setQueuedVideo(null);return;}
+    setVideoMessage("");setError("");setQueuedVideo(file);
   }
   async function saveCustomer(e){
     e.preventDefault();if(!canEdit || (editing && !canEditItem(customers.find(c=>c.id===editing))))return;setBusy(true);setError("");
@@ -138,8 +143,8 @@ export default function App() {
     setBusy(false);
   }
   async function remove(table,id){if(!canManageRecords)return;if(!confirm("Bu kaydı silmek istiyor musunuz?"))return;const item=table==="properties"?properties.find(p=>p.id===id):null;const photos=item?.photos||[];const video=item?.video_path;const {error}=await supabase.from(table).delete().eq("id",id);if(error)setError(error.message);else{if(photos.length)await supabase.storage.from("property-photos").remove(photos);if(video)await supabase.storage.from("property-videos").remove([video]);await loadAll();}}
-  function openNew(kind){if(!canEdit)return;setEditing(null);setQueuedPhotos([]);setQueuedVideo(null);const category=tab.startsWith("category:")?tab.split(":"):null;setForm(kind==="property"?{...emptyProperty,...(category?{listing_type:category[1],property_type:category[2]}:{})}:emptyCustomer);setModal(kind);}
-  function openEdit(kind,item){if(!canEditItem(item))return;setEditing(item.id);setQueuedPhotos([]);setQueuedVideo(null);setForm({...item});setModal(kind);}
+  function openNew(kind){if(!canEdit)return;setEditing(null);setQueuedPhotos([]);setQueuedVideo(null);setVideoMessage("");const category=tab.startsWith("category:")?tab.split(":"):null;setForm(kind==="property"?{...emptyProperty,...(category?{listing_type:category[1],property_type:category[2]}:{})}:emptyCustomer);setModal(kind);}
+  function openEdit(kind,item){if(!canEditItem(item))return;setEditing(item.id);setQueuedPhotos([]);setQueuedVideo(null);setVideoMessage("");setForm({...item});setModal(kind);}
   const category=tab.startsWith("category:")?tab.split(":"):null;
   const categoryTitle=category?`${category[1]} ${category[2]}`:"";
   const availableTypes=categoryTypes[form.listing_type]||types;
@@ -190,12 +195,14 @@ export default function App() {
     <h3>Portföy videosu (en fazla 1)</h3>
     <p>MP4, MOV veya WebM · En fazla 40 MB</p>
     <label className="photo-picker"><Plus/> Video seç
-      <input type="file" accept="video/mp4,video/quicktime,video/webm" onChange={chooseVideo} disabled={busy}/>
+      <input type="file" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm" onChange={chooseVideo} disabled={busy}/>
     </label>
-    {queuedVideo?<div><p>{queuedVideo.name}</p><LocalVideo file={queuedVideo}/><button className="secondary" type="button" onClick={()=>setQueuedVideo(null)}>Seçimi kaldır</button></div>:
+    {videoMessage&&<p role="alert" style={{color:videoMessage.includes("MB")||videoMessage.includes("desteklenmiyor")?"#b91c1c":"inherit"}}>{videoMessage}</p>}
+    {queuedVideo?<div><p>{queuedVideo.name} ({(queuedVideo.size/1024/1024).toFixed(1)} MB)</p><LocalVideo file={queuedVideo}/><button className="secondary" type="button" onClick={()=>setQueuedVideo(null)}>Seçimi kaldır</button></div>:
       form.video_path?<div><PrivateVideo path={form.video_path}/><button className="secondary" type="button" onClick={()=>setForm({...form,video_path:null})}>Videoyu kaldır</button></div>:
       <p>Video eklenmedi.</p>}
   </div></>:<><div className="form-grid"><Field label="Ad soyad"><input required value={form.full_name||""} onChange={e=>setForm({...form,full_name:e.target.value})}/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setForm({...form,phone:e.target.value})}/></Field><Field label="E-posta"><input type="email" value={form.email||""} onChange={e=>setForm({...form,email:e.target.value})}/></Field><Field label="Müşteri türü"><select value={form.customer_type||"Alıcı"} onChange={e=>setForm({...form,customer_type:e.target.value})}><option>Alıcı</option><option>Kiracı</option><option>Satıcı</option><option>Ev sahibi</option></select></Field><Field label="Bütçe (₺)"><input type="number" value={form.budget??""} onChange={e=>setForm({...form,budget:e.target.value})}/></Field></div><Field label="Notlar"><textarea rows="3" value={form.notes||""} onChange={e=>setForm({...form,notes:e.target.value})}/></Field></>}
+  {error&&<p role="alert" className="error">{error}</p>}
   <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal(null)}>Vazgeç</button><button className="primary" disabled={busy}>{busy?"Kaydediliyor...":"Kaydet"}</button></div></form></div>}
   </div>;
 }
