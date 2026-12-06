@@ -15,8 +15,8 @@ Deno.serve(async (req: Request) => {
 
   const url = Deno.env.get("SUPABASE_URL");
   const secretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
-  const secret = (secretKeys ? JSON.parse(secretKeys)["default"] : null)
-    || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")
+    || (secretKeys ? JSON.parse(secretKeys)["default"] : null);
   const publishableKeys = Deno.env.get("SUPABASE_PUBLISHABLE_KEYS");
   const publishable = (publishableKeys ? JSON.parse(publishableKeys)["default"] : null)
     || Deno.env.get("SUPABASE_PUBLISHABLE_KEY")
