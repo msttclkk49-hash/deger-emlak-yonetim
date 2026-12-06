@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "DEĞER EMLAK YÖNETİM",
-  "short_name": "DEĞER EMLAK",
+  "name": "DEĞER GAYRİMENKUL YÖNETİM",
+  "short_name": "DEĞER GAYRİMENKUL",
   "description": "Gayrimenkul portföyü ve müşteri yönetimi",
   "lang": "tr-TR",
   "start_url": "/",
