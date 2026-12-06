@@ -14,6 +14,7 @@ export default function App() {
   const [tab,setTab] = useState("dashboard"), [properties,setProperties] = useState([]), [customers,setCustomers] = useState([]);
   const [search,setSearch] = useState(""), [modal,setModal] = useState(null), [form,setForm] = useState(emptyProperty), [editing,setEditing] = useState(null);
   const [busy,setBusy] = useState(false), [error,setError] = useState(""), [notice,setNotice] = useState("");
+  const [queuedPhotos,setQueuedPhotos] = useState([]);
 
   useEffect(()=>{ if(!supabase) return; supabase.auth.getSession().then(({data})=>setSession(data.session)); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s)); return ()=>subscription.unsubscribe(); },[]);
   useEffect(()=>{ if(session) loadAll(); else {setProfile(null);setProperties([]);setCustomers([]);} },[session]);
@@ -34,12 +35,58 @@ export default function App() {
   const canEdit = profile?.is_active === true && (profile?.role === "admin" || profile?.role === "employee");
   const isAdmin = profile?.is_active === true && profile?.role === "admin";
   async function saveProperty(e){
-    e.preventDefault();if(!canEdit)return;setBusy(true);setError("");
-    const payload={...form,price:form.price?Number(form.price):null,area_m2:form.area_m2?Number(form.area_m2):null,created_by:session.user.id,updated_at:new Date().toISOString()};
-    const q=editing ? supabase.from("properties").update(payload).eq("id",editing) : supabase.from("properties").insert(payload);
-    const {error}=await q;
-    if(error)setError(error.message);else{setNotice("Portföy kaydedildi.");setModal(null);setEditing(null);setForm(emptyProperty);await loadAll();}
-    setBusy(false);
+    e.preventDefault(); if(!canEdit)return;
+    setBusy(true); setError("");
+    const bucket=supabase.storage.from("property-photos");
+    const uploaded=[];
+    try {
+      const existingPhotos=Array.isArray(form.photos)?form.photos:[];
+      if(existingPhotos.length+queuedPhotos.length>12) throw new Error("Bir portföye en fazla 12 fotoğraf ekleyebilirsiniz.");
+      for(const file of queuedPhotos){
+        if(file.size>10*1024*1024) throw new Error("Her fotoğraf en fazla 10 MB olabilir.");
+        const ext=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
+        const path=`${session.user.id}/${crypto.randomUUID()}.${ext}`;
+        const {error:uploadError}=await bucket.upload(path,file,{contentType:file.type||"image/jpeg",upsert:false});
+        if(uploadError) throw uploadError;
+        uploaded.push(path);
+      }
+      const payload={
+        title:form.title,property_type:form.property_type,listing_type:form.listing_type,
+        transaction_type:form.listing_type,status:form.status,
+        price:form.price!==""&&form.price!=null?Number(form.price):null,
+        area_m2:form.area_m2!==""&&form.area_m2!=null?Number(form.area_m2):null,
+        city:form.city,district:form.district,neighborhood:form.neighborhood,
+        rooms:form.rooms,room_count:form.rooms,description:form.description,
+        photos:[...existingPhotos,...uploaded],updated_at:new Date().toISOString()
+      };
+      if(editing) payload.updated_by=session.user.id;
+      else payload.created_by=session.user.id;
+      const q=editing?supabase.from("properties").update(payload).eq("id",editing):supabase.from("properties").insert(payload);
+      const {error:saveError}=await q;
+      if(saveError) throw saveError;
+      if(editing){
+        const previous=properties.find(p=>p.id===editing)?.photos||[];
+        const removed=previous.filter(p=>!existingPhotos.includes(p));
+        if(removed.length) await bucket.remove(removed);
+      }
+      setNotice("Portföy ve fotoğraflar kaydedildi.");
+      setModal(null);setEditing(null);setForm(emptyProperty);setQueuedPhotos([]);
+      await loadAll();
+    }catch(err){
+      if(uploaded.length) await bucket.remove(uploaded);
+      setError(err.message||"Fotoğraflar kaydedilemedi.");
+    }finally{setBusy(false);}
+  }
+  function choosePhotos(e){
+    const files=Array.from(e.target.files||[]);
+    e.target.value="";
+    if(!files.length)return;
+    if(files.some(f=>!f.type.startsWith("image/"))){setError("Lütfen yalnızca fotoğraf seçin.");return;}
+    if(files.some(f=>f.size>10*1024*1024)){setError("Her fotoğraf en fazla 10 MB olabilir.");return;}
+    const current=(Array.isArray(form.photos)?form.photos.length:0)+queuedPhotos.length;
+    if(current+files.length>12){setError("Bir portföye en fazla 12 fotoğraf ekleyebilirsiniz.");return;}
+    setError("");
+    setQueuedPhotos(previous=>[...previous,...files]);
   }
   async function saveCustomer(e){
     e.preventDefault();if(!canEdit)return;setBusy(true);setError("");
@@ -49,9 +96,9 @@ export default function App() {
     if(error)setError(error.message);else{setNotice("Müşteri kaydedildi.");setModal(null);setEditing(null);setForm(emptyCustomer);await loadAll();}
     setBusy(false);
   }
-  async function remove(table,id){if(!canEdit)return;if(!confirm("Bu kaydı silmek istiyor musunuz?"))return;const {error}=await supabase.from(table).delete().eq("id",id);if(error)setError(error.message);else await loadAll();}
-  function openNew(kind){if(!canEdit)return;setEditing(null);const category=tab.startsWith("category:")?tab.split(":"):null;setForm(kind==="property"?{...emptyProperty,...(category?{listing_type:category[1],property_type:category[2]}:{})}:emptyCustomer);setModal(kind);}
-  function openEdit(kind,item){if(!canEdit)return;setEditing(item.id);setForm({...item});setModal(kind);}
+  async function remove(table,id){if(!canEdit)return;if(!confirm("Bu kaydı silmek istiyor musunuz?"))return;const photos=table==="properties"?(properties.find(p=>p.id===id)?.photos||[]):[];const {error}=await supabase.from(table).delete().eq("id",id);if(error)setError(error.message);else{if(photos.length)await supabase.storage.from("property-photos").remove(photos);await loadAll();}}
+  function openNew(kind){if(!canEdit)return;setEditing(null);setQueuedPhotos([]);const category=tab.startsWith("category:")?tab.split(":"):null;setForm(kind==="property"?{...emptyProperty,...(category?{listing_type:category[1],property_type:category[2]}:{})}:emptyCustomer);setModal(kind);}
+  function openEdit(kind,item){if(!canEdit)return;setEditing(item.id);setQueuedPhotos([]);setForm({...item});setModal(kind);}
   const category=tab.startsWith("category:")?tab.split(":"):null;
   const categoryTitle=category?`${category[1]} ${category[2]}`:"";
   const availableTypes=categoryTypes[form.listing_type]||types;
@@ -69,10 +116,46 @@ export default function App() {
   {tab==="users"&&isAdmin&&<UserManagement currentUserId={session.user.id}/>}
   </main>
   {modal&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={modal==="property"?saveProperty:saveCustomer}><div className="modal-head"><h2>{editing?"Kaydı düzenle":modal==="property"?"Yeni portföy":"Yeni müşteri"}</h2><button type="button" className="row-action" onClick={()=>setModal(null)}><X/></button></div>
-  {modal==="property"?<><div className="form-grid"><Field label="İlan başlığı"><input required value={form.title||""} onChange={e=>setForm({...form,title:e.target.value})}/></Field><Field label="Gayrimenkul türü"><select value={form.property_type||"Daire"} onChange={e=>setForm({...form,property_type:e.target.value})}>{formTypes.map(t=><option key={t}>{t}</option>)}</select></Field><Field label="İşlem türü"><select value={form.listing_type||"Satılık"} onChange={e=>{const listing=e.target.value;setForm({...form,listing_type:listing,property_type:categoryTypes[listing].includes(form.property_type)?form.property_type:categoryTypes[listing][0]});}}><option>Satılık</option><option>Kiralık</option></select></Field><Field label="Durum"><select value={form.status||"Aktif"} onChange={e=>setForm({...form,status:e.target.value})}>{["Aktif","Pasif","Satıldı","Kiralandı"].map(t=><option key={t}>{t}</option>)}</select></Field><Field label="Fiyat (₺)"><input type="number" value={form.price??""} onChange={e=>setForm({...form,price:e.target.value})}/></Field><Field label="Metrekare"><input type="number" value={form.area_m2??""} onChange={e=>setForm({...form,area_m2:e.target.value})}/></Field><Field label="İl"><input value={form.city||""} onChange={e=>setForm({...form,city:e.target.value})}/></Field><Field label="İlçe"><input value={form.district||""} onChange={e=>setForm({...form,district:e.target.value})}/></Field><Field label="Mahalle"><input value={form.neighborhood||""} onChange={e=>setForm({...form,neighborhood:e.target.value})}/></Field><Field label="Oda sayısı"><input value={form.rooms||""} onChange={e=>setForm({...form,rooms:e.target.value})}/></Field></div><Field label="Açıklama"><textarea rows="3" value={form.description||""} onChange={e=>setForm({...form,description:e.target.value})}/></Field></>:<><div className="form-grid"><Field label="Ad soyad"><input required value={form.full_name||""} onChange={e=>setForm({...form,full_name:e.target.value})}/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setForm({...form,phone:e.target.value})}/></Field><Field label="E-posta"><input type="email" value={form.email||""} onChange={e=>setForm({...form,email:e.target.value})}/></Field><Field label="Müşteri türü"><select value={form.customer_type||"Alıcı"} onChange={e=>setForm({...form,customer_type:e.target.value})}><option>Alıcı</option><option>Kiracı</option><option>Satıcı</option><option>Ev sahibi</option></select></Field><Field label="Bütçe (₺)"><input type="number" value={form.budget??""} onChange={e=>setForm({...form,budget:e.target.value})}/></Field></div><Field label="Notlar"><textarea rows="3" value={form.notes||""} onChange={e=>setForm({...form,notes:e.target.value})}/></Field></>}
+  {modal==="property"?<><div className="form-grid"><Field label="İlan başlığı"><input required value={form.title||""} onChange={e=>setForm({...form,title:e.target.value})}/></Field><Field label="Gayrimenkul türü"><select value={form.property_type||"Daire"} onChange={e=>setForm({...form,property_type:e.target.value})}>{formTypes.map(t=><option key={t}>{t}</option>)}</select></Field><Field label="İşlem türü"><select value={form.listing_type||"Satılık"} onChange={e=>{const listing=e.target.value;setForm({...form,listing_type:listing,property_type:categoryTypes[listing].includes(form.property_type)?form.property_type:categoryTypes[listing][0]});}}><option>Satılık</option><option>Kiralık</option></select></Field><Field label="Durum"><select value={form.status||"Aktif"} onChange={e=>setForm({...form,status:e.target.value})}>{["Aktif","Pasif","Satıldı","Kiralandı"].map(t=><option key={t}>{t}</option>)}</select></Field><Field label="Fiyat (₺)"><input type="number" value={form.price??""} onChange={e=>setForm({...form,price:e.target.value})}/></Field><Field label="Metrekare"><input type="number" value={form.area_m2??""} onChange={e=>setForm({...form,area_m2:e.target.value})}/></Field><Field label="İl"><input value={form.city||""} onChange={e=>setForm({...form,city:e.target.value})}/></Field><Field label="İlçe"><input value={form.district||""} onChange={e=>setForm({...form,district:e.target.value})}/></Field><Field label="Mahalle"><input value={form.neighborhood||""} onChange={e=>setForm({...form,neighborhood:e.target.value})}/></Field><Field label="Oda sayısı"><input value={form.rooms||""} onChange={e=>setForm({...form,rooms:e.target.value})}/></Field></div><Field label="Açıklama"><textarea rows="3" value={form.description||""} onChange={e=>setForm({...form,description:e.target.value})}/></Field>
+  <div className="photo-section">
+    <h3>Portföy fotoğrafları</h3>
+    <p>Telefondan veya bilgisayardan en fazla 12 fotoğraf seçebilirsiniz (fotoğraf başına 10 MB).</p>
+    <label className="photo-picker"><Plus/> Fotoğraf seç
+      <input type="file" accept="image/*" multiple onChange={choosePhotos} disabled={busy}/>
+    </label>
+    <div className="photo-gallery">
+      {(form.photos||[]).map((path,i)=><div className="photo-item" key={path}>
+        <PhotoImage path={path}/>
+        <button type="button" aria-label="Fotoğrafı kaldır" onClick={()=>setForm({...form,photos:form.photos.filter((_,j)=>i!==j)})}><X/></button>
+      </div>)}
+      {queuedPhotos.map((file,i)=><div className="photo-item" key={file.name+i}>
+        <LocalPhotoImage file={file}/>
+        <button type="button" aria-label="Seçili fotoğrafı kaldır" onClick={()=>setQueuedPhotos(old=>old.filter((_,j)=>i!==j))}><X/></button>
+      </div>)}
+    </div>
+    <small>{(form.photos?.length||0)+queuedPhotos.length} / 12 fotoğraf</small>
+  </div></>:<><div className="form-grid"><Field label="Ad soyad"><input required value={form.full_name||""} onChange={e=>setForm({...form,full_name:e.target.value})}/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setForm({...form,phone:e.target.value})}/></Field><Field label="E-posta"><input type="email" value={form.email||""} onChange={e=>setForm({...form,email:e.target.value})}/></Field><Field label="Müşteri türü"><select value={form.customer_type||"Alıcı"} onChange={e=>setForm({...form,customer_type:e.target.value})}><option>Alıcı</option><option>Kiracı</option><option>Satıcı</option><option>Ev sahibi</option></select></Field><Field label="Bütçe (₺)"><input type="number" value={form.budget??""} onChange={e=>setForm({...form,budget:e.target.value})}/></Field></div><Field label="Notlar"><textarea rows="3" value={form.notes||""} onChange={e=>setForm({...form,notes:e.target.value})}/></Field></>}
   <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal(null)}>Vazgeç</button><button className="primary" disabled={busy}>{busy?"Kaydediliyor...":"Kaydet"}</button></div></form></div>}
   </div>;
 }
 function Stat({label,value}){return <div className="stat"><span>{label}</span><strong>{value}</strong></div>}
 function Field({label,children}){return <label className="field">{label}{children}</label>}
-function PropertyTable({rows,money,onEdit,onDelete,canEdit}){return <div className="table-wrap"><table><thead><tr><th>Portföy</th><th>Tür / İşlem</th><th>Konum</th><th>Fiyat</th><th>Durum</th>{canEdit&&<th>İşlem</th>}</tr></thead><tbody>{rows.map(x=><tr key={x.id}><td><b>{x.title||"Başlıksız portföy"}</b><small>{x.area_m2?`${x.area_m2} m²`:""} {x.rooms||""}</small></td><td>{x.property_type||"—"}<small>{x.listing_type||"—"}</small></td><td>{[x.district,x.neighborhood].filter(Boolean).join(" / ")||"—"}</td><td>{money(x.price)}</td><td><span className="status">{x.status||"Aktif"}</span></td>{canEdit&&<td><button className="row-action" onClick={()=>onEdit(x)}><Pencil/></button><button className="row-action danger" onClick={()=>onDelete(x)}><Trash2/></button></td>}</tr>)}</tbody></table>{!rows.length&&<div className="empty">Henüz portföy kaydı yok.</div>}</div>}
+function PropertyTable({rows,money,onEdit,onDelete,canEdit}){return <div className="table-wrap"><table><thead><tr><th>Portföy</th><th>Tür / İşlem</th><th>Konum</th><th>Fiyat</th><th>Durum</th>{canEdit&&<th>İşlem</th>}</tr></thead><tbody>{rows.map(x=><tr key={x.id}><td><div className="property-cell">{x.photos?.length>0&&<PhotoImage path={x.photos[0]}/>}<div><b>{x.title||"Başlıksız portföy"}</b><small>{x.area_m2?`${x.area_m2} m²`:""} {x.rooms||""}</small>{x.photos?.length>0&&<small>{x.photos.length} fotoğraf</small>}</div></div></td><td>{x.property_type||"—"}<small>{x.listing_type||"—"}</small></td><td>{[x.district,x.neighborhood].filter(Boolean).join(" / ")||"—"}</td><td>{money(x.price)}</td><td><span className="status">{x.status||"Aktif"}</span></td>{canEdit&&<td><button className="row-action" onClick={()=>onEdit(x)}><Pencil/></button><button className="row-action danger" onClick={()=>onDelete(x)}><Trash2/></button></td>}</tr>)}</tbody></table>{!rows.length&&<div className="empty">Henüz portföy kaydı yok.</div>}</div>}
+
+function PhotoImage({path}){
+  const [src,setSrc]=useState("");
+  useEffect(()=>{
+    let active=true;
+    if(!path)return;
+    supabase.storage.from("property-photos").createSignedUrl(path,3600).then(({data,error})=>{
+      if(active&&!error&&data?.signedUrl)setSrc(data.signedUrl);
+    });
+    return()=>{active=false;};
+  },[path]);
+  return src?<img className="property-photo" src={src} alt="Portföy fotoğrafı" loading="lazy"/>:<div className="property-photo photo-empty">Fotoğraf</div>;
+}
+function LocalPhotoImage({file}){
+  const [src,setSrc]=useState("");
+  useEffect(()=>{const url=URL.createObjectURL(file);setSrc(url);return()=>URL.revokeObjectURL(url);},[file]);
+  return src?<img className="property-photo" src={src} alt={file.name}/>:null;
+}
