@@ -30,3 +30,7 @@ body,#root,.app{width:100%;max-width:100%;min-width:0;overflow-x:clip}
   .modal{max-width:100%;padding:16px}
   .form-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Orijinal marka simgesi */
+img.brand-mark{display:block;object-fit:cover;flex-shrink:0;padding:0;border:1px solid #b99761;border-radius:12px;background:#c7a780;box-shadow:0 1px 4px #00000014}
+img.brand-mark.small{border-radius:9px}
