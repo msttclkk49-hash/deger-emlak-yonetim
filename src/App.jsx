@@ -60,7 +60,7 @@ export default function App() {
     const uploaded=[];
     try {
       const existingPhotos=Array.isArray(form.photos)?form.photos:[];
-      if(existingPhotos.length+queuedPhotos.length>12) throw new Error("Bir portföye en fazla 12 fotoğraf ekleyebilirsiniz.");
+      if(existingPhotos.length+queuedPhotos.length>30) throw new Error("Bir portföye en fazla 30 fotoğraf ekleyebilirsiniz.");
       for(const file of queuedPhotos){
         if(file.size>10*1024*1024) throw new Error("Her fotoğraf en fazla 10 MB olabilir.");
         const ext=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -103,7 +103,7 @@ export default function App() {
     if(files.some(f=>!f.type.startsWith("image/"))){setError("Lütfen yalnızca fotoğraf seçin.");return;}
     if(files.some(f=>f.size>10*1024*1024)){setError("Her fotoğraf en fazla 10 MB olabilir.");return;}
     const current=(Array.isArray(form.photos)?form.photos.length:0)+queuedPhotos.length;
-    if(current+files.length>12){setError("Bir portföye en fazla 12 fotoğraf ekleyebilirsiniz.");return;}
+    if(current+files.length>30){setError("Bir portföye en fazla 30 fotoğraf ekleyebilirsiniz.");return;}
     setError("");
     setQueuedPhotos(previous=>[...previous,...files]);
   }
@@ -149,7 +149,7 @@ export default function App() {
   {modal==="property"?<><div className="form-grid"><Field label="İlan başlığı"><input required value={form.title||""} onChange={e=>setForm({...form,title:e.target.value})}/></Field><Field label="Gayrimenkul türü"><select value={form.property_type||"Daire"} onChange={e=>setForm({...form,property_type:e.target.value})}>{formTypes.map(t=><option key={t}>{t}</option>)}</select></Field><Field label="İşlem türü"><select value={form.listing_type||"Satılık"} onChange={e=>{const listing=e.target.value;setForm({...form,listing_type:listing,property_type:categoryTypes[listing].includes(form.property_type)?form.property_type:categoryTypes[listing][0]});}}><option>Satılık</option><option>Kiralık</option></select></Field><Field label="Durum"><select value={form.status||"Aktif"} onChange={e=>setForm({...form,status:e.target.value})}>{["Aktif","Pasif","Satıldı","Kiralandı"].map(t=><option key={t}>{t}</option>)}</select></Field><Field label="Fiyat (₺)"><input type="number" value={form.price??""} onChange={e=>setForm({...form,price:e.target.value})}/></Field><Field label="Metrekare"><input type="number" value={form.area_m2??""} onChange={e=>setForm({...form,area_m2:e.target.value})}/></Field><Field label="İl"><input value={form.city||""} onChange={e=>setForm({...form,city:e.target.value})}/></Field><Field label="İlçe"><input value={form.district||""} onChange={e=>setForm({...form,district:e.target.value})}/></Field><Field label="Mahalle"><input value={form.neighborhood||""} onChange={e=>setForm({...form,neighborhood:e.target.value})}/></Field><Field label="Oda sayısı"><input value={form.rooms||""} onChange={e=>setForm({...form,rooms:e.target.value})}/></Field></div><Field label="Açıklama"><textarea rows="3" value={form.description||""} onChange={e=>setForm({...form,description:e.target.value})}/></Field>
   <div className="photo-section">
     <h3>Portföy fotoğrafları</h3>
-    <p>Telefondan veya bilgisayardan en fazla 12 fotoğraf seçebilirsiniz (fotoğraf başına 10 MB).</p>
+    <p>Telefondan veya bilgisayardan en fazla 30 fotoğraf seçebilirsiniz (fotoğraf başına 10 MB).</p>
     <label className="photo-picker"><Plus/> Fotoğraf seç
       <input type="file" accept="image/*" multiple onChange={choosePhotos} disabled={busy}/>
     </label>
@@ -163,7 +163,7 @@ export default function App() {
         <button type="button" aria-label="Seçili fotoğrafı kaldır" onClick={()=>setQueuedPhotos(old=>old.filter((_,j)=>i!==j))}><X/></button>
       </div>)}
     </div>
-    <small>{(form.photos?.length||0)+queuedPhotos.length} / 12 fotoğraf</small>
+    <small>{(form.photos?.length||0)+queuedPhotos.length} / 30 fotoğraf</small>
   </div></>:<><div className="form-grid"><Field label="Ad soyad"><input required value={form.full_name||""} onChange={e=>setForm({...form,full_name:e.target.value})}/></Field><Field label="Telefon"><input value={form.phone||""} onChange={e=>setForm({...form,phone:e.target.value})}/></Field><Field label="E-posta"><input type="email" value={form.email||""} onChange={e=>setForm({...form,email:e.target.value})}/></Field><Field label="Müşteri türü"><select value={form.customer_type||"Alıcı"} onChange={e=>setForm({...form,customer_type:e.target.value})}><option>Alıcı</option><option>Kiracı</option><option>Satıcı</option><option>Ev sahibi</option></select></Field><Field label="Bütçe (₺)"><input type="number" value={form.budget??""} onChange={e=>setForm({...form,budget:e.target.value})}/></Field></div><Field label="Notlar"><textarea rows="3" value={form.notes||""} onChange={e=>setForm({...form,notes:e.target.value})}/></Field></>}
   <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setModal(null)}>Vazgeç</button><button className="primary" disabled={busy}>{busy?"Kaydediliyor...":"Kaydet"}</button></div></form></div>}
   </div>;
