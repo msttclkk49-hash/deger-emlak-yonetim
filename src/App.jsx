@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { supabase } from "./supabase";
+import { supabase, setRememberMePreference } from "./supabase";
 import UserManagement from "./UserManagement.jsx";
 import { Home, Building2, Users, Plus, Search, LogOut, X, Pencil, Trash2, RefreshCw, Share2, Copy } from "lucide-react";
 
@@ -12,6 +12,7 @@ const emptyCustomer = { full_name:"", phone:"", email:"", customer_type:"Alıcı
 export default function App() {
   const [session,setSession] = useState(null), [profile,setProfile] = useState(null);
   const [email,setEmail] = useState(""), [password,setPassword] = useState(""), [authBusy,setAuthBusy] = useState(false);
+  const [rememberMe,setRememberMe] = useState(()=>localStorage.getItem("deger-emlak-remember-session")==="persistent");
   const [tab,setTab] = useState("dashboard"), [properties,setProperties] = useState([]), [customers,setCustomers] = useState([]);
   const [search,setSearch] = useState(""), [modal,setModal] = useState(null), [form,setForm] = useState(emptyProperty), [editing,setEditing] = useState(null);
   const [busy,setBusy] = useState(false), [error,setError] = useState(""), [notice,setNotice] = useState("");
@@ -49,7 +50,7 @@ export default function App() {
     }catch(err){setError(err.message||"Paylaşım oluşturulamadı.");}
     finally{setBusy(false);}
   }
-  async function signIn(e){e.preventDefault();setAuthBusy(true);setError("");const {error}=await supabase.auth.signInWithPassword({email,password});if(error)setError(error.message);setAuthBusy(false);}
+  async function signIn(e){e.preventDefault();setAuthBusy(true);setError("");try{setRememberMePreference(rememberMe);const {error}=await supabase.auth.signInWithPassword({email,password});if(error)setError(error.message);else setPassword("");}catch(err){setError(err.message||"Giriş yapılamadı.");}finally{setAuthBusy(false);}}
   async function signOut(){await supabase.auth.signOut();}
   const canEdit = profile?.is_active === true && (profile?.role === "admin" || profile?.role === "office_manager" || profile?.role === "employee");
   const isAdmin = profile?.is_active === true && profile?.role === "admin";
@@ -153,7 +154,7 @@ export default function App() {
   const money=n=>n==null?"—":new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(n);
   if(shareToken) return <PublicSharePage token={shareToken}/>;
   if(!supabase) return <div className="setup"><h1>DEĞER GAYRİMENKUL YÖNETİM</h1><p>Supabase bağlantı ayarları eksik.</p><p><code>.env.example</code> dosyasını <code>.env</code> olarak kopyalayıp proje URL ve Publishable key bilgilerini girin.</p></div>;
-  if(!session) return <main className="login"><section className="login-card"><img className="brand-mark" src="/app-icon.png?v=2" alt="DEĞER GAYRİMENKUL" /><p className="eyebrow">DEĞER GAYRİMENKUL</p><h1>Yönetim Paneli</h1><p className="muted">Portföy ve müşteri yönetimi</p><form onSubmit={signIn}><label>E-posta<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required /></label><label>Şifre<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required /></label><button className="primary full" disabled={authBusy}>{authBusy?"Giriş yapılıyor...":"Giriş yap"}</button></form>{error&&<p className="error">{error}</p>}<small>Hesap bilgilerinizi yöneticinizden alın.</small></section></main>;
+  if(!session) return <main className="login"><section className="login-card"><img className="brand-mark" src="/app-icon.png?v=2" alt="DEĞER GAYRİMENKUL" /><p className="eyebrow">DEĞER GAYRİMENKUL</p><h1>Yönetim Paneli</h1><p className="muted">Portföy ve müşteri yönetimi</p><form onSubmit={signIn}><label>E-posta<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required /></label><label>Şifre<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required /></label><label style={{display:"flex",alignItems:"center",gap:8,margin:"10px 0 16px",cursor:"pointer"}}><input type="checkbox" checked={rememberMe} onChange={e=>setRememberMe(e.target.checked)} style={{width:18,height:18,flex:"0 0 auto",margin:0}} /><span>Beni Hatırla</span></label><button className="primary full" disabled={authBusy}>{authBusy?"Giriş yapılıyor...":"Giriş yap"}</button></form>{error&&<p className="error">{error}</p>}<small>Hesap bilgilerinizi yöneticinizden alın.</small></section></main>;
   return <div className="app"><aside className="sidebar"><div className="brand"><img className="brand-mark small" src="/app-icon.png?v=2" alt="DEĞER GAYRİMENKUL" /><div><b>DEĞER GAYRİMENKUL</b><small>YÖNETİM SİSTEMİ</small></div></div><nav><button className={tab==="dashboard"?"active":""} onClick={()=>setTab("dashboard")}><Home/> Genel Bakış</button><button className={tab==="properties"?"active":""} onClick={()=>{setTab("properties");setSearch("");}}><Building2/> Tüm Portföyler</button>{["Satılık","Kiralık"].map(operation=><div className="nav-group" key={operation}><div className="nav-group-title">{operation}</div>{categoryTypes[operation].map(type=><button key={type} className={tab===`category:${operation}:${type}`?"active":""} onClick={()=>{setTab(`category:${operation}:${type}`);setSearch("");}}><Building2/> <span>{type}</span><span className="nav-count">{properties.filter(p=>p.listing_type===operation&&p.property_type===type).length}</span></button>)}</div>)}<button className={tab==="customers"?"active":""} onClick={()=>setTab("customers")}><Users/> Müşteriler</button>{isAdmin&&<button className={tab==="users"?"active":""} onClick={()=>setTab("users")}><Users/> Kullanıcılar</button>}</nav><div className="side-bottom"><span>{profile?.full_name||session.user.email}</span><small>{profile?.role||"personel"}</small><button onClick={signOut}><LogOut/> Çıkış yap</button></div></aside>
   <main className="content"><header><div><p className="eyebrow">DEĞER GAYRİMENKUL</p><h1>{tab==="dashboard"?"Genel Bakış":tab==="properties"?"Portföy Yönetimi":category?categoryTitle:tab==="users"?"Kullanıcı Yönetimi":"Müşteri Yönetimi"}</h1></div><button className="icon-btn mobile-menu" onClick={signOut}><LogOut/></button></header>
   {error&&<div className="alert">{error}</div>}{notice&&<div className="success" onClick={()=>setNotice("")}>{notice} ×</div>}
