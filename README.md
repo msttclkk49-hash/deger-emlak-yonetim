@@ -1,4 +1,4 @@
-# DEĞER EMLAK YÖNETİM
+# DEĞER GAYRİMENKUL YÖNETİM
 
 React + Vite + Supabase tabanlı emlak portföy ve müşteri yönetim uygulaması.
 
