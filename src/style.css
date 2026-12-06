@@ -34,3 +34,14 @@ body,#root,.app{width:100%;max-width:100%;min-width:0;overflow-x:clip}
 /* Orijinal marka simgesi */
 img.brand-mark{display:block;object-fit:cover;flex-shrink:0;padding:0;border:1px solid #b99761;border-radius:12px;background:#c7a780;box-shadow:0 1px 4px #00000014}
 img.brand-mark.small{border-radius:9px}
+
+/* Satılık ve kiralık emlak kategori menüleri */
+.sidebar{max-height:100vh;position:sticky;top:0;overflow-y:auto}
+.sidebar nav{align-content:start}
+.nav-group{display:grid;gap:4px;margin:8px 0 5px;padding-top:9px;border-top:1px solid #d2c6b6}
+.nav-group-title{padding:6px 12px 4px;color:#886b43;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.nav-group button{padding:9px 12px 9px 19px;font-size:12px}
+.nav-group button span:nth-child(2){flex:1;text-align:left}
+.nav-count{border-radius:20px;padding:2px 7px;background:#dcd0bf;color:#6b5d47;font-size:10px;min-width:22px;text-align:center}
+.nav-group button.active .nav-count{background:#766144;color:#fff4da}
+@media(max-width:580px){.sidebar{position:static;max-height:none;overflow:visible}.sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}.nav-group{grid-column:span 1;margin:4px 0 0}.nav-group-title{text-align:center;padding:8px 3px;font-size:12px}.nav-group button{font-size:12px;justify-content:flex-start;text-align:left;padding:10px 6px;flex-wrap:nowrap;gap:4px}.nav-group button span:nth-child(2){text-align:left}.nav-count{padding:2px 5px;min-width:18px}.sidebar nav>button{min-height:38px}}
