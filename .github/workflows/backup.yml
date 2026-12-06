@@ -1,0 +1,49 @@
+name: Encrypted daily database backup
+
+on:
+  schedule:
+    - cron: "15 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.SUPABASE_BACKUP_DATABASE_URL }}
+      BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
+      PGSSLMODE: require
+    steps:
+      - name: Validate backup secrets
+        shell: bash
+        run: |
+          test -n "$DATABASE_URL" || { echo "Missing SUPABASE_BACKUP_DATABASE_URL repository secret"; exit 1; }
+          test -n "$BACKUP_PASSWORD" || { echo "Missing BACKUP_ENCRYPTION_PASSWORD repository secret"; exit 1; }
+          test "${#BACKUP_PASSWORD}" -ge 24 || { echo "Backup encryption password must be at least 24 characters"; exit 1; }
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+      - name: Create encrypted backup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p backups
+          pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file=backups/database.dump
+          test -s backups/database.dump
+          pg_restore --list backups/database.dump > /dev/null
+          openssl enc -aes-256-cbc -pbkdf2 -iter 250000 -salt -in backups/database.dump -out backups/database.dump.enc -pass env:BACKUP_PASSWORD
+          rm -f backups/database.dump
+          test -s backups/database.dump.enc
+      - name: Upload encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: deger-database-backup-${{ github.run_id }}
+          path: backups/database.dump.enc
+          retention-days: 7
+          if-no-files-found: error
