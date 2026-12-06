@@ -1,4 +1,4 @@
-/* DEĞER EMLAK - network-first application shell.
+/* DEĞER GAYRİMENKUL - network-first application shell.
    Requests to Supabase or other third-party services are never cached. */
 const CACHE = "deger-shell-v1";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/icon-maskable.svg"];
