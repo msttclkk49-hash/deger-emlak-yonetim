@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="104" fill="#e8dfd1"/>
+<circle cx="256" cy="234" r="165" fill="none" stroke="#a98248" stroke-width="16"/>
+<text x="256" y="319" text-anchor="middle" font-family="Georgia,serif" font-size="253" font-weight="bold" fill="#8d6739">D</text>
+<rect x="111" y="408" width="290" height="3" fill="#a98248"/>
+<text x="256" y="457" text-anchor="middle" font-family="Arial,sans-serif" font-weight="bold" font-size="36" letter-spacing="4" fill="#5a4936">DEĞER</text>
+</svg>
