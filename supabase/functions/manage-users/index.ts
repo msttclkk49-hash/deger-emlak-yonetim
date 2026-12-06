@@ -37,7 +37,7 @@ Deno.serve(async (req: Request) => {
   try {
     if (req.method === "GET") {
       const [{ data: profiles, error: profileError }, { data: authUsers, error: usersError }] = await Promise.all([
-        adminClient.from("profiles").select("id,full_name,role,is_active,created_at").order("created_at", { ascending: false }),
+        userClient.from("profiles").select("id,full_name,role,is_active,created_at").order("created_at", { ascending: false }),
         adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 }),
       ]);
       if (profileError || usersError) return respond({ error: "Kullanıcı listesi alınamadı." }, 500);
@@ -62,7 +62,7 @@ Deno.serve(async (req: Request) => {
         email, password, email_confirm: true, user_metadata: { full_name },
       });
       if (createError || !created.user) return respond({ error: createError?.message || "Kullanıcı oluşturulamadı." }, 400);
-      const { error: updateError } = await adminClient.from("profiles").upsert({
+      const { error: updateError } = await userClient.from("profiles").upsert({
         id: created.user.id, full_name, role, is_active: true, updated_at: new Date().toISOString(),
       }, { onConflict: "id" });
       if (updateError) {
@@ -79,7 +79,7 @@ Deno.serve(async (req: Request) => {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return respond({ error: "Geçersiz kullanıcı." }, 400);
     if (full_name.length < 2 || full_name.length > 120 || !roles.has(role) || typeof is_active !== "boolean") return respond({ error: "Kullanıcı bilgilerini kontrol edin." }, 400);
     if (id === callerId && (role !== "admin" || is_active === false)) return respond({ error: "Kendi yönetici hesabınızı pasifleştiremez veya düşüremezsiniz." }, 400);
-    const { data: updated, error: updateError } = await adminClient.from("profiles").update({
+    const { data: updated, error: updateError } = await userClient.from("profiles").update({
       full_name, role, is_active, updated_at: new Date().toISOString(),
     }).eq("id", id).select("id").single();
     if (updateError || !updated) return respond({ error: "Kullanıcı güncellenemedi." }, 500);
