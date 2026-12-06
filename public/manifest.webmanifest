@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "DEĞER EMLAK YÖNETİM",
+  "short_name": "DEĞER EMLAK",
+  "description": "Gayrimenkul portföyü ve müşteri yönetimi",
+  "lang": "tr-TR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f0e9",
+  "theme_color": "#e8dfd1",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
