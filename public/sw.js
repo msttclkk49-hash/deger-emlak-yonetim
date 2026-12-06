@@ -1,7 +1,7 @@
 /* DEĞER GAYRİMENKUL - network-first application shell.
    Requests to Supabase or other third-party services are never cached. */
-const CACHE = "deger-shell-v1";
-const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg", "/icon-maskable.svg"];
+const CACHE = "deger-gayrimenkul-shell-v3";
+const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/app-icon.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
