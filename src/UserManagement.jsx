@@ -4,6 +4,7 @@ import { supabase } from "./supabase";
 
 const roles = [
   { value: "admin", label: "Yönetici" },
+  { value: "office_manager", label: "Ofis Sorumlusu" },
   { value: "employee", label: "Personel" },
   { value: "viewer", label: "Görüntüleyici" },
 ];
