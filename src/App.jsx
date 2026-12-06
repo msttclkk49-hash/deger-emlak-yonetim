@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabase";
 import UserManagement from "./UserManagement.jsx";
-import { Home, Building2, Users, Plus, Search, LogOut, X, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { Home, Building2, Users, Plus, Search, LogOut, X, Pencil, Trash2, RefreshCw, Share2, Copy } from "lucide-react";
 
 const categoryTypes = { "Satılık":["Daire","Tarla","Villa","Arsa","Fabrika","Bina"], "Kiralık":["Daire","Fabrika"] };
 const types = [...new Set(Object.values(categoryTypes).flat())];
 const emptyProperty = { title:"", property_type:"Daire", listing_type:"Satılık", status:"Aktif", price:"", city:"Bursa", district:"İnegöl", neighborhood:"", area_m2:"", rooms:"", description:"" };
+const shareEndpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/property-share`;
 const emptyCustomer = { full_name:"", phone:"", email:"", customer_type:"Alıcı", budget:"", notes:"" };
 
 export default function App() {
@@ -15,6 +16,8 @@ export default function App() {
   const [search,setSearch] = useState(""), [modal,setModal] = useState(null), [form,setForm] = useState(emptyProperty), [editing,setEditing] = useState(null);
   const [busy,setBusy] = useState(false), [error,setError] = useState(""), [notice,setNotice] = useState("");
   const [queuedPhotos,setQueuedPhotos] = useState([]);
+  const [shareInfo,setShareInfo] = useState(null);
+  const shareToken = new URLSearchParams(window.location.search).get("share");
 
   useEffect(()=>{ if(!supabase) return; supabase.auth.getSession().then(({data})=>setSession(data.session)); const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>setSession(s)); return ()=>subscription.unsubscribe(); },[]);
   useEffect(()=>{ if(session) loadAll(); else {setProfile(null);setProperties([]);setCustomers([]);} },[session]);
@@ -29,6 +32,20 @@ export default function App() {
     if(c.error) setError(c.error.message); else setProperties(c.data||[]);
     const cr=await supabase.from("customers").select("*").order("created_at",{ascending:false});
     if(cr.error) setError(cr.error.message); else setCustomers(cr.data||[]);
+  }
+  async function shareProperty(property){
+    if(!canEdit)return;
+    setBusy(true);setError("");
+    try{
+      const {data:{session:current}}=await supabase.auth.getSession();
+      if(!current)throw new Error("Oturum bulunamadı.");
+      const response=await fetch(shareEndpoint,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+current.access_token,"apikey":import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY},body:JSON.stringify({property_id:property.id})});
+      const data=await response.json();
+      if(!response.ok||!data.token)throw new Error(data.error||"Paylaşım oluşturulamadı.");
+      const url=new URL(window.location.origin+window.location.pathname);url.searchParams.set("share",data.token);
+      setShareInfo({url:url.toString(),title:property.title,expires_at:data.expires_at});
+    }catch(err){setError(err.message||"Paylaşım oluşturulamadı.");}
+    finally{setBusy(false);}
   }
   async function signIn(e){e.preventDefault();setAuthBusy(true);setError("");const {error}=await supabase.auth.signInWithPassword({email,password});if(error)setError(error.message);setAuthBusy(false);}
   async function signOut(){await supabase.auth.signOut();}
@@ -105,16 +122,26 @@ export default function App() {
   const formTypes=editing&&form.property_type&&!availableTypes.includes(form.property_type)?[...availableTypes,form.property_type]:availableTypes;
   const filtered=useMemo(()=>properties.filter(x=>(!category||(x.listing_type===category[1]&&x.property_type===category[2]))&&[x.title,x.property_type,x.district,x.neighborhood,x.listing_type].join(" ").toLocaleLowerCase("tr").includes(search.toLocaleLowerCase("tr"))),[properties,search,tab]);
   const money=n=>n==null?"—":new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(n);
+  if(shareToken) return <PublicSharePage token={shareToken}/>;
   if(!supabase) return <div className="setup"><h1>DEĞER GAYRİMENKUL YÖNETİM</h1><p>Supabase bağlantı ayarları eksik.</p><p><code>.env.example</code> dosyasını <code>.env</code> olarak kopyalayıp proje URL ve Publishable key bilgilerini girin.</p></div>;
   if(!session) return <main className="login"><section className="login-card"><img className="brand-mark" src="/app-icon.png?v=2" alt="DEĞER GAYRİMENKUL" /><p className="eyebrow">DEĞER GAYRİMENKUL</p><h1>Yönetim Paneli</h1><p className="muted">Portföy ve müşteri yönetimi</p><form onSubmit={signIn}><label>E-posta<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required /></label><label>Şifre<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required /></label><button className="primary full" disabled={authBusy}>{authBusy?"Giriş yapılıyor...":"Giriş yap"}</button></form>{error&&<p className="error">{error}</p>}<small>Hesap bilgilerinizi yöneticinizden alın.</small></section></main>;
   return <div className="app"><aside className="sidebar"><div className="brand"><img className="brand-mark small" src="/app-icon.png?v=2" alt="DEĞER GAYRİMENKUL" /><div><b>DEĞER GAYRİMENKUL</b><small>YÖNETİM SİSTEMİ</small></div></div><nav><button className={tab==="dashboard"?"active":""} onClick={()=>setTab("dashboard")}><Home/> Genel Bakış</button><button className={tab==="properties"?"active":""} onClick={()=>{setTab("properties");setSearch("");}}><Building2/> Tüm Portföyler</button>{["Satılık","Kiralık"].map(operation=><div className="nav-group" key={operation}><div className="nav-group-title">{operation}</div>{categoryTypes[operation].map(type=><button key={type} className={tab===`category:${operation}:${type}`?"active":""} onClick={()=>{setTab(`category:${operation}:${type}`);setSearch("");}}><Building2/> <span>{type}</span><span className="nav-count">{properties.filter(p=>p.listing_type===operation&&p.property_type===type).length}</span></button>)}</div>)}<button className={tab==="customers"?"active":""} onClick={()=>setTab("customers")}><Users/> Müşteriler</button>{isAdmin&&<button className={tab==="users"?"active":""} onClick={()=>setTab("users")}><Users/> Kullanıcılar</button>}</nav><div className="side-bottom"><span>{profile?.full_name||session.user.email}</span><small>{profile?.role||"personel"}</small><button onClick={signOut}><LogOut/> Çıkış yap</button></div></aside>
   <main className="content"><header><div><p className="eyebrow">DEĞER GAYRİMENKUL</p><h1>{tab==="dashboard"?"Genel Bakış":tab==="properties"?"Portföy Yönetimi":category?categoryTitle:tab==="users"?"Kullanıcı Yönetimi":"Müşteri Yönetimi"}</h1></div><button className="icon-btn mobile-menu" onClick={signOut}><LogOut/></button></header>
   {error&&<div className="alert">{error}</div>}{notice&&<div className="success" onClick={()=>setNotice("")}>{notice} ×</div>}
-  {tab==="dashboard"&&<><div className="stats"><Stat label="Toplam portföy" value={properties.length}/><Stat label="Satılık" value={properties.filter(x=>x.listing_type==="Satılık"&&x.status==="Aktif").length}/><Stat label="Kiralık" value={properties.filter(x=>x.listing_type==="Kiralık"&&x.status==="Aktif").length}/><Stat label="Müşteriler" value={customers.length}/></div><section className="panel"><div className="panel-head"><div><h2>Son eklenen portföyler</h2><p>Portföy kayıtlarının özeti</p></div>{canEdit&&<button className="primary" onClick={()=>openNew("property")}><Plus/> Portföy ekle</button>}</div><PropertyTable canEdit={canEdit} rows={properties.slice(0,6)} money={money} onEdit={x=>openEdit("property",x)} onDelete={x=>remove("properties",x.id)}/></section></>}
+  {tab==="dashboard"&&<><div className="stats"><Stat label="Toplam portföy" value={properties.length}/><Stat label="Satılık" value={properties.filter(x=>x.listing_type==="Satılık"&&x.status==="Aktif").length}/><Stat label="Kiralık" value={properties.filter(x=>x.listing_type==="Kiralık"&&x.status==="Aktif").length}/><Stat label="Müşteriler" value={customers.length}/></div><section className="panel"><div className="panel-head"><div><h2>Son eklenen portföyler</h2><p>Portföy kayıtlarının özeti</p></div>{canEdit&&<button className="primary" onClick={()=>openNew("property")}><Plus/> Portföy ekle</button>}</div><PropertyTable canEdit={canEdit} rows={properties.slice(0,6)} money={money} onEdit={x=>openEdit("property",x)} onDelete={x=>remove("properties",x.id)} onShare={shareProperty}/></section></>}
   {(tab==="properties"||category)&&<section className="panel"><div className="panel-head"><div><h2>{category?categoryTitle:"Tüm portföyler"}</h2><p>{category?`${categoryTitle} ilanları — ${filtered.length} kayıt`:"Satılık ve kiralık gayrimenkuller"}</p></div>{canEdit&&<button className="primary" onClick={()=>openNew("property")}><Plus/> Portföy ekle</button>}</div><div className="toolbar"><div className="search"><Search/><input placeholder="Portföy, konum veya tür ara..." value={search} onChange={e=>setSearch(e.target.value)}/></div><button className="secondary" onClick={loadAll}><RefreshCw/> Yenile</button></div><PropertyTable canEdit={canEdit} rows={filtered} money={money} onEdit={x=>openEdit("property",x)} onDelete={x=>remove("properties",x.id)}/></section>}
   {tab==="customers"&&<section className="panel"><div className="panel-head"><div><h2>Müşteri listesi</h2><p>Alıcı ve kiracı kayıtları</p></div>{canEdit&&<button className="primary" onClick={()=>openNew("customer")}><Plus/> Müşteri ekle</button>}</div><div className="table-wrap"><table><thead><tr><th>Ad Soyad</th><th>Telefon</th><th>Tür</th><th>Bütçe</th>{canEdit&&<th>İşlem</th>}</tr></thead><tbody>{customers.map(c=><tr key={c.id}><td><b>{c.full_name}</b><small>{c.email||""}</small></td><td>{c.phone||"—"}</td><td>{c.customer_type||"—"}</td><td>{money(c.budget)}</td>{canEdit&&<td><button className="row-action" onClick={()=>openEdit("customer",c)}><Pencil/></button><button className="row-action danger" onClick={()=>remove("customers",c.id)}><Trash2/></button></td>}</tr>)}</tbody></table>{!customers.length&&<div className="empty">Henüz müşteri kaydı yok.</div>}</div></section>}
   {tab==="users"&&isAdmin&&<UserManagement currentUserId={session.user.id}/>}
   </main>
+  {shareInfo&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setShareInfo(null)}}><section className="modal" style={{maxWidth:480}}>
+    <div className="modal-head"><h2>Müşteriyle paylaş</h2><button className="row-action" onClick={()=>setShareInfo(null)}><X/></button></div>
+    <p>{shareInfo.title}</p><p>Bu bağlantı 30 gün geçerlidir. Müşteri yalnızca bu ilanı görebilir.</p>
+    <input readOnly value={shareInfo.url} onFocus={e=>e.target.select()} style={{width:"100%",padding:12,marginBottom:16}}/>
+    <div className="modal-actions" style={{flexWrap:"wrap"}}>
+      <button className="secondary" onClick={async()=>{try{await navigator.clipboard.writeText(shareInfo.url);setNotice("Bağlantı kopyalandı.");}catch{setNotice("Bağlantıyı seçip kopyalayın.");}}}><Copy/> Bağlantıyı kopyala</button>
+      <a className="primary" href={"https://wa.me/?text="+encodeURIComponent("DEĞER GAYRİMENKUL - "+shareInfo.title+"\n"+shareInfo.url)} target="_blank" rel="noopener noreferrer" style={{textDecoration:"none",display:"inline-flex",alignItems:"center",padding:"10px 16px",borderRadius:8}}>WhatsApp'ta paylaş</a>
+    </div>
+  </section></div>}
   {modal&&<div className="overlay" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={modal==="property"?saveProperty:saveCustomer}><div className="modal-head"><h2>{editing?"Kaydı düzenle":modal==="property"?"Yeni portföy":"Yeni müşteri"}</h2><button type="button" className="row-action" onClick={()=>setModal(null)}><X/></button></div>
   {modal==="property"?<><div className="form-grid"><Field label="İlan başlığı"><input required value={form.title||""} onChange={e=>setForm({...form,title:e.target.value})}/></Field><Field label="Gayrimenkul türü"><select value={form.property_type||"Daire"} onChange={e=>setForm({...form,property_type:e.target.value})}>{formTypes.map(t=><option key={t}>{t}</option>)}</select></Field><Field label="İşlem türü"><select value={form.listing_type||"Satılık"} onChange={e=>{const listing=e.target.value;setForm({...form,listing_type:listing,property_type:categoryTypes[listing].includes(form.property_type)?form.property_type:categoryTypes[listing][0]});}}><option>Satılık</option><option>Kiralık</option></select></Field><Field label="Durum"><select value={form.status||"Aktif"} onChange={e=>setForm({...form,status:e.target.value})}>{["Aktif","Pasif","Satıldı","Kiralandı"].map(t=><option key={t}>{t}</option>)}</select></Field><Field label="Fiyat (₺)"><input type="number" value={form.price??""} onChange={e=>setForm({...form,price:e.target.value})}/></Field><Field label="Metrekare"><input type="number" value={form.area_m2??""} onChange={e=>setForm({...form,area_m2:e.target.value})}/></Field><Field label="İl"><input value={form.city||""} onChange={e=>setForm({...form,city:e.target.value})}/></Field><Field label="İlçe"><input value={form.district||""} onChange={e=>setForm({...form,district:e.target.value})}/></Field><Field label="Mahalle"><input value={form.neighborhood||""} onChange={e=>setForm({...form,neighborhood:e.target.value})}/></Field><Field label="Oda sayısı"><input value={form.rooms||""} onChange={e=>setForm({...form,rooms:e.target.value})}/></Field></div><Field label="Açıklama"><textarea rows="3" value={form.description||""} onChange={e=>setForm({...form,description:e.target.value})}/></Field>
   <div className="photo-section">
@@ -140,7 +167,7 @@ export default function App() {
 }
 function Stat({label,value}){return <div className="stat"><span>{label}</span><strong>{value}</strong></div>}
 function Field({label,children}){return <label className="field">{label}{children}</label>}
-function PropertyTable({rows,money,onEdit,onDelete,canEdit}){return <div className="table-wrap"><table><thead><tr><th>Portföy</th><th>Tür / İşlem</th><th>Konum</th><th>Fiyat</th><th>Durum</th>{canEdit&&<th>İşlem</th>}</tr></thead><tbody>{rows.map(x=><tr key={x.id}><td><div className="property-cell">{x.photos?.length>0&&<PhotoImage path={x.photos[0]}/>}<div><b>{x.title||"Başlıksız portföy"}</b><small>{x.area_m2?`${x.area_m2} m²`:""} {x.rooms||""}</small>{x.photos?.length>0&&<small>{x.photos.length} fotoğraf</small>}</div></div></td><td>{x.property_type||"—"}<small>{x.listing_type||"—"}</small></td><td>{[x.district,x.neighborhood].filter(Boolean).join(" / ")||"—"}</td><td>{money(x.price)}</td><td><span className="status">{x.status||"Aktif"}</span></td>{canEdit&&<td><button className="row-action" onClick={()=>onEdit(x)}><Pencil/></button><button className="row-action danger" onClick={()=>onDelete(x)}><Trash2/></button></td>}</tr>)}</tbody></table>{!rows.length&&<div className="empty">Henüz portföy kaydı yok.</div>}</div>}
+function PropertyTable({rows,money,onEdit,onDelete,onShare,canEdit}){return <div className="table-wrap"><table><thead><tr><th>Portföy</th><th>Tür / İşlem</th><th>Konum</th><th>Fiyat</th><th>Durum</th>{canEdit&&<th>İşlem</th>}</tr></thead><tbody>{rows.map(x=><tr key={x.id}><td><div className="property-cell">{x.photos?.length>0&&<PhotoImage path={x.photos[0]}/>}<div><b>{x.title||"Başlıksız portföy"}</b><small>{x.area_m2?`${x.area_m2} m²`:""} {x.rooms||""}</small>{x.photos?.length>0&&<small>{x.photos.length} fotoğraf</small>}</div></div></td><td>{x.property_type||"—"}<small>{x.listing_type||"—"}</small></td><td>{[x.district,x.neighborhood].filter(Boolean).join(" / ")||"—"}</td><td>{money(x.price)}</td><td><span className="status">{x.status||"Aktif"}</span></td>{canEdit&&<td><button className="row-action" title="Müşteriyle paylaş" onClick={()=>onShare(x)}><Share2/></button><button className="row-action" onClick={()=>onEdit(x)}><Pencil/></button><button className="row-action danger" onClick={()=>onDelete(x)}><Trash2/></button></td>}</tr>)}</tbody></table>{!rows.length&&<div className="empty">Henüz portföy kaydı yok.</div>}</div>}
 
 function PhotoImage({path}){
   const [src,setSrc]=useState("");
@@ -158,4 +185,40 @@ function LocalPhotoImage({file}){
   const [src,setSrc]=useState("");
   useEffect(()=>{const url=URL.createObjectURL(file);setSrc(url);return()=>URL.revokeObjectURL(url);},[file]);
   return src?<img className="property-photo" src={src} alt={file.name}/>:null;
+}
+
+function PublicSharePage({token}){
+  const [data,setData]=useState(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let active=true;
+    fetch(shareEndpoint+"?token="+encodeURIComponent(token),{headers:{"apikey":import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}})
+      .then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error||"İlan açılamadı");return d;})
+      .then(d=>{if(active)setData(d);}).catch(e=>{if(active)setError(e.message)});
+    return()=>{active=false};
+  },[token]);
+  const p=data?.property;
+  const money=n=>n==null?"Fiyat belirtilmemiş":new Intl.NumberFormat("tr-TR",{style:"currency",currency:"TRY",maximumFractionDigits:0}).format(n);
+  return <main style={{minHeight:"100vh",background:"#f6f7fa",padding:"24px 14px",color:"#222"}}>
+    <article style={{maxWidth:820,margin:"0 auto",background:"#fff",padding:24,borderRadius:16,boxShadow:"0 3px 22px #0001"}}>
+      <header style={{display:"flex",alignItems:"center",gap:12,marginBottom:22,borderBottom:"1px solid #ddd",paddingBottom:16}}>
+        <img src="/app-icon.png?v=2" alt="DEĞER GAYRİMENKUL" style={{width:56,height:56,objectFit:"contain"}}/>
+        <div><strong>DEĞER GAYRİMENKUL</strong><div style={{fontSize:13,color:"#666"}}>Gayrimenkul portföyü</div></div>
+      </header>
+      {error?<p role="alert">{error}</p>:!p?<p>İlan yükleniyor...</p>:<>
+        <h1 style={{fontSize:26,lineHeight:1.3,marginBottom:8}}>{p.title}</h1>
+        <p style={{color:"#666"}}>{[p.listing_type,p.property_type].filter(Boolean).join(" ")} · {[p.city,p.district,p.neighborhood].filter(Boolean).join(" / ")}</p>
+        <h2 style={{fontSize:26,margin:"18px 0"}}>{money(p.price)}</h2>
+        <div style={{display:"flex",flexWrap:"wrap",gap:10,marginBottom:20}}>
+          {p.area_m2&&<span style={{padding:"8px 12px",background:"#f2f2f2",borderRadius:8}}>{p.area_m2} m²</span>}
+          {p.rooms&&<span style={{padding:"8px 12px",background:"#f2f2f2",borderRadius:8}}>{p.rooms} oda</span>}
+        </div>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:10,marginBottom:24}}>
+          {(p.photos||[]).map((src,i)=><img key={i} src={src} alt={`Portföy fotoğrafı ${i+1}`} style={{width:"100%",aspectRatio:"4/3",objectFit:"cover",borderRadius:9}}/>)}
+        </div>
+        {p.description&&<section><h3>Açıklama</h3><p style={{whiteSpace:"pre-wrap",lineHeight:1.7}}>{p.description}</p></section>}
+        <footer style={{fontSize:13,color:"#777",borderTop:"1px solid #ddd",paddingTop:16,marginTop:28}}>DEĞER GAYRİMENKUL · Bu sayfa yalnızca paylaşılan ilanı gösterir.</footer>
+      </>}
+    </article>
+  </main>;
 }
