@@ -25,13 +25,13 @@ Deno.serve(async (req: Request) => {
 
   const auth = req.headers.get("Authorization") || "";
   if (!auth.startsWith("Bearer ")) return respond({ error: "Giriş gerekli." }, 401);
-  const userClient = createClient(url, publishable, { auth: { persistSession: false, autoRefreshToken: false } });
+  const userClient = createClient(url, publishable, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { Authorization: auth } } });
   const { data: userData, error: authError } = await userClient.auth.getUser(auth.slice(7));
   if (authError || !userData.user) return respond({ error: "Oturum geçersiz." }, 401);
 
   const adminClient = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
   const callerId = userData.user.id;
-  const { data: caller, error: callerError } = await adminClient.from("profiles").select("role,is_active").eq("id", callerId).single();
+  const { data: caller, error: callerError } = await userClient.from("profiles").select("role,is_active").eq("id", callerId).single();
   if (callerError || caller?.role !== "admin" || caller?.is_active !== true) return respond({ error: "Yalnızca aktif yöneticiler erişebilir." }, 403);
 
   try {
