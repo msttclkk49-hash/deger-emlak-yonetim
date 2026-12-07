@@ -13,14 +13,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      DATABASE_URL: ${{ secrets.SUPABASE_BACKUP_DATABASE_URL }}
+      PGPASSWORD: ${{ secrets.SUPABASE_DATABASE_PASSWORD }}
       BACKUP_PASSWORD: ${{ secrets.BACKUP_ENCRYPTION_PASSWORD }}
       PGSSLMODE: require
     steps:
       - name: Validate backup secrets
         shell: bash
         run: |
-          test -n "$DATABASE_URL" || { echo "Missing SUPABASE_BACKUP_DATABASE_URL repository secret"; exit 1; }
+          test -n "$PGPASSWORD" || { echo "Missing SUPABASE_DATABASE_PASSWORD repository secret"; exit 1; }
           test -n "$BACKUP_PASSWORD" || { echo "Missing BACKUP_ENCRYPTION_PASSWORD repository secret"; exit 1; }
           test "${#BACKUP_PASSWORD}" -ge 24 || { echo "Backup encryption password must be at least 24 characters"; exit 1; }
       - name: Install PostgreSQL 17 client
@@ -34,7 +34,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p backups
-          pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-acl --file=backups/database.dump
+          pg_dump --host=aws-0-eu-central-2.pooler.supabase.com --port=5432 --username=postgres.jcdxibdnruuxwtddyxmq --dbname=postgres --format=custom --no-owner --no-acl --file=backups/database.dump
           test -s backups/database.dump
           pg_restore --list backups/database.dump > /dev/null
           openssl enc -aes-256-cbc -pbkdf2 -iter 250000 -salt -in backups/database.dump -out backups/database.dump.enc -pass env:BACKUP_PASSWORD
