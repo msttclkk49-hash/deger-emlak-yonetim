@@ -9,33 +9,6 @@ const emptyProperty = { title:"", property_type:"Daire", listing_type:"Satılık
 const shareEndpoint = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/property-share`;
 const emptyCustomer = { full_name:"", phone:"", email:"", customer_type:"Alıcı", budget:"", notes:"" };
 
-// Reduce image storage costs in the browser without altering the original file.
-async function optimizePhoto(file) {
-  if (!file.type.startsWith("image/")) return file;
-  const url=URL.createObjectURL(file);
-  try {
-    const image=new Image();
-    image.src=url;
-    await image.decode();
-    const maxSide=1920;
-    const scale=Math.min(1,maxSide/Math.max(image.naturalWidth,image.naturalHeight));
-    const width=Math.max(1,Math.round(image.naturalWidth*scale));
-    const height=Math.max(1,Math.round(image.naturalHeight*scale));
-    const canvas=document.createElement("canvas");
-    canvas.width=width; canvas.height=height;
-    const context=canvas.getContext("2d");
-    if(!context) return file;
-    context.drawImage(image,0,0,width,height);
-    const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.80));
-    canvas.width=0; canvas.height=0;
-    if(!blob || blob.type!=="image/webp" || blob.size>=file.size) return file;
-    return new File([blob],file.name.replace(/\.[^.]+$/,"")+".webp",{type:"image/webp",lastModified:file.lastModified});
-  }catch{
-    // Keep the original when the device cannot decode this image format.
-    return file;
-  }finally{URL.revokeObjectURL(url);}
-}
-
 export default function App() {
   const [session,setSession] = useState(null), [profile,setProfile] = useState(null);
   const [email,setEmail] = useState(""), [password,setPassword] = useState(""), [authBusy,setAuthBusy] = useState(false);
@@ -93,11 +66,10 @@ export default function App() {
       const existingPhotos=Array.isArray(form.photos)?form.photos:[];
       if(existingPhotos.length+queuedPhotos.length>30) throw new Error("Bir portföye en fazla 30 fotoğraf ekleyebilirsiniz.");
       for(const file of queuedPhotos){
-        const optimized=await optimizePhoto(file);
-        if(optimized.size>10*1024*1024) throw new Error("Fotoğraf sıkıştırıldıktan sonra da 10 MB sınırını aşıyor. Daha küçük bir fotoğraf seçin.");
-        const ext=(optimized.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
+        if(file.size>10*1024*1024) throw new Error("Her fotoğraf en fazla 10 MB olabilir.");
+        const ext=(file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
         const path=`${session.user.id}/${crypto.randomUUID()}.${ext}`;
-        const {error:uploadError}=await bucket.upload(path,optimized,{contentType:optimized.type||"image/jpeg",upsert:false});
+        const {error:uploadError}=await bucket.upload(path,file,{contentType:file.type||"image/jpeg",upsert:false});
         if(uploadError) throw uploadError;
         uploaded.push(path);
       }
@@ -146,6 +118,7 @@ export default function App() {
     e.target.value="";
     if(!files.length)return;
     if(files.some(f=>!f.type.startsWith("image/"))){setError("Lütfen yalnızca fotoğraf seçin.");return;}
+    if(files.some(f=>f.size>10*1024*1024)){setError("Her fotoğraf en fazla 10 MB olabilir.");return;}
     const current=(Array.isArray(form.photos)?form.photos.length:0)+queuedPhotos.length;
     if(current+files.length>30){setError("Bir portföye en fazla 30 fotoğraf ekleyebilirsiniz.");return;}
     setError("");
